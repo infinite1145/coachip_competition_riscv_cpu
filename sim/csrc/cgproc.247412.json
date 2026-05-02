@@ -1,0 +1,205 @@
+{
+    "Modules": {
+        "...MASTER...": {
+            "nRouts": 5,
+            "start_perf": [
+                0.35234594345092773,
+                0.169347,
+                0.030793000000000001,
+                213972,
+                226808,
+                1776232767.8146091,
+                26089664750174
+            ],
+            "child_modules": {
+                "riscv_sim": 1,
+                "std": 1
+            },
+            "nQuads": 0,
+            "end_perf": [
+                0.36123800277709961,
+                0.177428,
+                0.031609999999999999,
+                216244,
+                226808,
+                26089686413630,
+                0,
+                0
+            ],
+            "nMops": 0
+        },
+        "std": {
+            "start_perf": [
+                0.36140084266662598,
+                0.177428,
+                0.031773999999999997,
+                216244,
+                226808,
+                1776232767.8236639,
+                26089686667162
+            ],
+            "Compiled Times": 1,
+            "child_modules": {},
+            "nMops": 533,
+            "Compiled": "Yes",
+            "svclass": [
+                "$vcs_nba_dyn_obj",
+                576,
+                35,
+                2,
+                2,
+                0,
+                "sigprop$$",
+                576,
+                35,
+                2,
+                2,
+                0,
+                "process",
+                2380,
+                200,
+                8,
+                8,
+                0,
+                "event",
+                597,
+                34,
+                2,
+                2,
+                0,
+                "mailbox",
+                1769,
+                140,
+                9,
+                9,
+                0,
+                "semaphore",
+                1119,
+                84,
+                5,
+                5,
+                0
+            ],
+            "nQuads": 224,
+            "end_perf": [
+                0.37220978736877441,
+                0.18640499999999999,
+                0.033613999999999998,
+                220200,
+                226808,
+                26089712869280,
+                8589934594,
+                0
+            ],
+            "nRouts": 36
+        },
+        "riscv_sim": {
+            "start_perf": [
+                0.37231087684631348,
+                0.18650700000000001,
+                0.033613999999999998,
+                220200,
+                226808,
+                1776232767.834574,
+                26089713073460
+            ],
+            "Compiled Times": 1,
+            "child_modules": {},
+            "nMops": 6156,
+            "Compiled": "Yes",
+            "nQuads": 2221,
+            "significant_routs": [
+                [
+                    72,
+                    "R_VCSgd_SjLLE_48",
+                    5707619,
+                    2716,
+                    305
+                ]
+            ],
+            "end_perf": [
+                0.41619682312011719,
+                0.22653499999999999,
+                0.036569999999999998,
+                224288,
+                226808,
+                26089819395385,
+                77309411329,
+                0
+            ],
+            "nRouts": 228
+        }
+    },
+    "CompUnits": {
+        "amcQw_d": {
+            "mod": "...MASTER...",
+            "out": "objs/amcQw_d.o",
+            "checksum": 0,
+            "mode": 4,
+            "bytes": 7832,
+            "text": 434
+        },
+        "reYIK_d": {
+            "mod": "std",
+            "out": "reYIK_d.o",
+            "archive": "archive.0/_247412_archive_1.a",
+            "checksum": 0,
+            "mode": 4,
+            "cls": 7017,
+            "bytes": 43298,
+            "text": 7395
+        },
+        "SjLLE_d": {
+            "mod": "riscv_sim",
+            "out": "SjLLE_d.o",
+            "archive": "archive.0/_247412_archive_1.a",
+            "checksum": 0,
+            "mode": 4,
+            "bytes": 91046,
+            "text": 46705
+        }
+    },
+    "reusePaths": {},
+    "ObjArchives": [
+        {
+            "archive": "archive.0/_247412_archive_1.a",
+            "objects": [
+                [
+                    "reYIK_d.o",
+                    43298
+                ],
+                [
+                    "SjLLE_d.o",
+                    91046
+                ],
+                [
+                    "amcQwB.o",
+                    135982
+                ]
+            ],
+            "size": 270326
+        }
+    ],
+    "stat": {
+        "ru_self_end": {
+            "ru_nvcsw": 45,
+            "ru_utime_sec": 0.23489699999999999,
+            "ru_nivcsw": 5,
+            "ru_stime_sec": 0.036569999999999998,
+            "ru_majflt": 13,
+            "ru_maxrss_kb": 122944,
+            "ru_minflt": 11493
+        },
+        "ru_childs_end": {
+            "ru_nvcsw": 18,
+            "ru_utime_sec": 0.052248999999999997,
+            "ru_nivcsw": 2,
+            "ru_stime_sec": 0.024135,
+            "ru_majflt": 0,
+            "ru_maxrss_kb": 110600,
+            "ru_minflt": 2800
+        },
+        "cpu_cycles_end": 26089839510068,
+        "peak_mem_kb": 226808
+    }
+}
