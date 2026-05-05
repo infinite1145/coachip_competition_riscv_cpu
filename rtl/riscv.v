@@ -30,8 +30,9 @@ module riscv(clk, rst);
     wire [3:0] ALUOp;  
     //added for pipeline control
     wire IF_ID_Flush, ID_EX_Flush;  // Flush signals for pipeline control
-    wire ForwardA, ForwardB;        // Forwarding control signals for hazard resolution
-    wire Forward_Store;             // Forwarding control signal for store instructions
+    wire [1:0]ForwardA, ForwardB;        // Forwarding control signals for hazard resolution
+    wire      ForwardID1,ForwardID2;
+    wire [1:0]Forward_Store;             // Forwarding control signal for store instructions
 //wires for datapath 
      
     wire [6:0] opcode;
@@ -50,7 +51,7 @@ module riscv(clk, rst);
     wire [11:0] Imm12, Offset;  // Immediate values
     wire [20:1] Offset20;       // Immediate for JAL
 
-
+    wire [4:0]  WR;
     wire [31:0] WD;             // Write Data
     wire [31:0] RD1, RD2;       // Data read from RF
     wire [31:0] RD1_r, RD2_r;   // Data read from RF after being latched by Flopr
@@ -60,7 +61,7 @@ module riscv(clk, rst);
     wire [19:0] EX_Offset20; // Immediate for EX stage
     wire [12:0] EX_Offset12;   // Offset for EX stage
     wire [4:0]  EX_rs1, EX_rs2; // Register pointers for EX stage
-    wire [31:0] EX_Imm32; // Extended immediate for EX stage
+    wire [31:0] Imm32; // Extended immediate for EX stage
     // MEM stage data
 
     // WB stage data
@@ -97,11 +98,17 @@ module riscv(clk, rst);
         .clk(clk), .rst(rst),  
         .opcode(opcode), .Funct7(Funct7), .Funct3(Funct3),
         .zero(zero),
-        .RFWrite(RFWrite), .DMCtrl(DMCtrl), 
-        .PCWrite(PCWrite), .NPCOp(NPCOp),
-        .IRWrite(IRWrite), .InsMemRW(InsMemRW),
-        .ExtSel(ExtSel), .ALUOp(ALUOp), .ALUSrcA(ALUSrcA), .ALUSrcB(ALUSrcB), 
-        .WDSel(WDSel), .RegSel(RegSel)
+        .RFWrite(RFWrite),  .DMCtrl(DMCtrl), 
+        .PCWrite(PCWrite),  .NPCOp(NPCOp),
+        .IRWrite(IRWrite),  .InsMemRW(InsMemRW),
+        .ExtSel(ExtSel),    .ALUOp(ALUOp),          
+        .ALUSrcA(ALUSrcA),  .ALUSrcB(ALUSrcB), 
+        .WDSel(WDSel),      .RegSel(RegSel),
+        .ex_ins(ex_ins),    .mem_ins(mem_ins),              .wb_ins(wb_ins),
+        .ForwardA(ForwardA),        .ForwardB(ForwardB),    .ForwardStore(Forward_Store),
+        .ForwardID1(ForwardID1),    .ForwardID2(ForwardID2),
+        .IF_ID_Flush(IF_ID_Flush),  .ID_EX_Flush(ID_EX_Flush),
+        .rs1(rs1),                  .rs2(rs2)
     );
 
     // PC实例化
@@ -131,7 +138,8 @@ module riscv(clk, rst);
     IR U_IR (
         .clk(clk), .rst(rst), 
         .IRWrite(IRWrite),
-        .IF_ID_Flush(IF_ID_Flush), .ID_EX_Flush(ID_EX_Flush),
+        //.IF_ID_Flush(IF_ID_Flush), .ID_EX_Flush(ID_EX_Flush),
+        .IF_ID_Flush(0), .ID_EX_Flush(0), // for now, we will not use flush signals, set them to 0
         .in_ins(in_ins), 
         .out_ins(out_ins), .ex_ins(ex_ins), .mem_ins(mem_ins), .wb_ins(wb_ins)
     );
@@ -139,10 +147,12 @@ module riscv(clk, rst);
     // RF实例化
     RF U_RF (
         .clk(clk),
-        .RR1(rs1), .RR2(rs2),   // work ar ID stage // deprecated
-        .RD1(RD1), .RD2(RD2),   // work at ID stage
+        .RR1(rs1),  .RR2(rs2),   // work ar ID stage // deprecated
+        .RD1(RD1),  .RD2(RD2),   // work at ID stage
         .RFWrite(RFWrite),      // work at WB stage
-        .WR(WR), .WD(WD),       // work at WB stage
+        .WR(WR),    .WD(WD),      // work at WB stage
+        .ForwardID1(ForwardID1),
+        .ForwardID2(ForwardID2) 
 
     );
 
@@ -158,6 +168,7 @@ module riscv(clk, rst);
 
     // MUX_3to1_LMD实例化
     MUX_3to1_LMD U_MUX_3to1_LMD (
+        .clk(clk),
         .X(ALU_result_r), 
         .Y(DR_out),
         .Z(PCA4),
@@ -187,16 +198,23 @@ module riscv(clk, rst);
     MUX_2to1_A U_MUX_2to1_A (
         .X(RD1_r),  // for all instructions
         .Y(32'h0),  // not used
-        .control(ALUSrcA), 
-        .out(A)
+        .control(ALUSrcA), .out(A),
+        // forwarding inputs
+        .ForwardA(ForwardA), 
+        .MEM_forward_data(ALU_result_r), 
+        .WB_forward_data(WD)
     );
 
     // MUX_3to1_B 实例化
     MUX_3to1_B U_MUX_3to1_B (
         .X(RD2_r), // for R-type instructions
         .Y(Imm32), // for I-type instructions (ADDI, ORI, LW) 
-        .Z(Offset),// for S-type (SW) and B-type (BEQ, BNE) instructions
-        .control(ALUSrcB), .out(B)
+        .Z(EX_Offset12),// for S-type (SW) and B-type (BEQ, BNE) instructions
+        .control(ALUSrcB), .out(B),
+        // forwarding inputs
+        .ForwardB(ForwardB),
+        .MEM_forward_data(ALU_result_r),
+        .WB_forward_data(WD)
     );
 
     // ALU 实例化

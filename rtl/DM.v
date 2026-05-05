@@ -5,11 +5,14 @@ module DM( Addr,WD,clk,DMCtrl,RD);
     input clk;
     input DMCtrl;
     output reg [31:0] RD;
-
+    reg [31:0] reg_WD ; 
+    always @(posedge clk ) begin
+        reg_WD <= WD ;
+    end
     reg [31:0] memory[0:1023];
     always @(posedge clk) begin
         if (DMCtrl) begin
-            memory[Addr] <= WD;
+            memory[Addr] <= reg_WD;
         end
         else begin
             RD <= memory[Addr];

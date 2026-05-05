@@ -9,7 +9,10 @@ module RF(
     input         RFWrite,
     input         clk,
     output [31:0] RD1,
-    output [31:0] RD2
+    output [31:0] RD2,
+    // bypass
+    input ForwardID1,
+    input ForwardID2
 );
     reg [31:0] register[0:31];
 
@@ -41,6 +44,6 @@ module RF(
     end
     `endif
 
-    assign RD1 = register[RR1];
-    assign RD2 = register[RR2];
+    assign RD1 = ForwardID1? WD :register[RR1];
+    assign RD2 = ForwardID2? WD :register[RR2];
 endmodule

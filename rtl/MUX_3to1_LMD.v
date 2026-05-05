@@ -19,16 +19,21 @@
 // 
 //////////////////////////////////////////////////////////////////////////////////
 `include "ctrl_signal_def.v"
-module MUX_3to1_LMD(X,Y,Z,control,out);
+module MUX_3to1_LMD(X,Y,Z,control,out,clk);
+    input clk ;
     input [31:0] X;
     input [31:0] Y;
     input [31:2] Z;
     input [1:0] control;
     output reg[31:0] out;
 
+    reg [31:0] reg_X; // result from alu need 1 more pipe
+    always @(posedge clk) begin
+        reg_X <= X;
+    end
     always @ (X or Y or Z or control) begin
         case(control)
-            `WDSel_FromALU : out = X;
+            `WDSel_FromALU : out = reg_X;
             `WDSel_FromMEM : out = Y;
             `WDSel_FromPC  : out = Z;
             `WDSel_Else    : out = 0;

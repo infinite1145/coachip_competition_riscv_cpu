@@ -41,7 +41,7 @@ module ControlUnit(
     output reg [1:0] WDSel,     // 0: the value to be written to RF is the result from ALU                  WDSel_FromALU
                                 // 1: the value to ve written to RF is from MEMORY                          WDSel_FromMEM
                                 // 2: the value to ve written to RF is from PC, actually PC+4 (for JALR)    WDSel_FromPC
-    output reg [3:0] ALUOp      // 0:ALUOp_ADD
+    output reg [3:0] ALUOp,     // 0:ALUOp_ADD
                                 // 1:ALUOp_SUB
                                 // 2:ALUOp_AND
                                 // 3:ALUOp_OR 
@@ -50,6 +50,23 @@ module ControlUnit(
                                 // 8:ALUOp_SLL
                                 // 9:ALUOp_SRL
                                 // 10:ALUOp_BR 
+        // pipeline-stage instructions from IR
+    input  [4:0] rs1,
+    input  [4:0] rs2,
+    input [31:0] ex_ins,
+    input [31:0] mem_ins,
+    input [31:0] wb_ins,
+
+    // pipeline control signals
+    output reg IF_ID_Flush,
+    output reg ID_EX_Flush,
+
+    // forwarding control signals
+    output reg [1:0] ForwardA,
+    output reg [1:0] ForwardB,
+    output reg       ForwardID1,
+    output reg       ForwardID2,
+    output reg [1:0] ForwardStore    
 );
     parameter   LW_OP   = 16'B1000_0000_0000_0000;
     parameter   SW_OP   = 16'B0100_0000_0000_0000;
@@ -67,6 +84,7 @@ module ControlUnit(
     parameter   BNE_OP  = 16'B0000_0000_0000_0100;
     parameter   ADDI_OP = 16'B0000_0000_0000_0010;
     parameter   ORI_OP  = 16'B0000_0000_0000_0001;
+
     reg is_R_type;
     reg is_I_type;
     reg is_S_type;
@@ -76,7 +94,7 @@ module ControlUnit(
     reg is_LW;
     reg is_SW;
 
-    reg is_jal;
+    reg is_JAL;
     reg is_JALR;
 
     reg is_ADD;
@@ -134,36 +152,52 @@ module ControlUnit(
     reg [15:0] EX_MEM_INS; 
     reg [15:0] MEM_WB_INS; 
     // record instruction
-    always @ (posedge clk or negedge rst) begin
+    always @ (posedge clk or posedge rst) begin
         if (rst) begin
             ID_EX_INS <= 16'b0;
             EX_MEM_INS <= 16'b0;
             MEM_WB_INS <= 16'b0;
         end
         else begin
-            ID_EX_INS <= ins_table; 
-            EX_MEM_INS <= ID_EX_INS; 
-            MEM_WB_INS <= EX_MEM_INS; 
+            // ID/EX stage
+            if (ID_EX_Flush) begin
+                ID_EX_INS <= 16'b0;     // bubble / NOP
+            end
+            else begin
+                ID_EX_INS <= ins_table;
+            end
+            // EX/MEM stage
+            EX_MEM_INS <= ID_EX_INS;
+
+            // MEM/WB stage
+            MEM_WB_INS <= EX_MEM_INS;
         end
     end 
     // record type 
     reg [4:0] ID_EX_TYPE; 
     reg [4:0] EX_MEM_TYPE; 
     reg [4:0] MEM_WB_TYPE; 
-    always @ (posedge clk or negedge rst) begin
+    always @ (posedge clk or posedge rst) begin
         if (rst) begin
             ID_EX_TYPE <= 5'b0;
             EX_MEM_TYPE <= 5'b0;
             MEM_WB_TYPE <= 5'b0;
         end
         else begin
-            ID_EX_TYPE <= type_table; 
-            EX_MEM_TYPE <= ID_EX_TYPE; 
-            MEM_WB_TYPE <= EX_MEM_TYPE; 
+            if (ID_EX_Flush) begin
+                ID_EX_TYPE <= 5'b0;
+            end
+            else begin
+                ID_EX_TYPE <= type_table;
+            end
+
+            EX_MEM_TYPE <= ID_EX_TYPE;
+            MEM_WB_TYPE <= EX_MEM_TYPE;
         end
     end
     
-    /* control signal generation
+    /* 
+    control signal generation
 
 
     ALUOp    ：EX 阶段使用
@@ -194,9 +228,9 @@ module ControlUnit(
         
         // for EX stage cotrol signals
         case (ID_EX_INS)
-            LW_OP || SW_OP : begin
+            LW_OP , SW_OP : begin
                 ALUSrcA = `ALUSrcA_A;
-                ALUSrcB = `ALUSrcB_Imm;
+                ALUSrcB = `ALUSrcB_Offset;
                 ALUOp   = `ALUOp_ADD;
                 
                 NPCOp   = `NPC_PC;
@@ -218,25 +252,25 @@ module ControlUnit(
                 NPCOp   = `NPC_rs;
             end
             /////
-            is_ADD || is_SUB || is_AND || is_OR || 
-            is_XOR || is_SLL || is_SRL || is_SRA : begin
+            ADD_OP , SUB_OP , AND_OP , OR_OP , 
+            XOR_OP , SLL_OP , SRL_OP , SRA_OP : begin
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_B;
                 case (ID_EX_INS)
-                    is_ADD : ALUOp = `ALUOp_ADD;
-                    is_SUB : ALUOp = `ALUOp_SUB;
-                    is_AND : ALUOp = `ALUOp_AND;
-                    is_OR  : ALUOp = `ALUOp_OR;
-                    is_XOR : ALUOp = `ALUOp_XOR;
-                    is_SLL : ALUOp = `ALUOp_SLL;
-                    is_SRL : ALUOp = `ALUOp_SRL;
-                    is_SRA : ALUOp = `ALUOp_SRA;
+                    ADD_OP : ALUOp = `ALUOp_ADD;
+                    SUB_OP : ALUOp = `ALUOp_SUB;
+                    AND_OP : ALUOp = `ALUOp_AND;
+                    OR_OP  : ALUOp = `ALUOp_OR;
+                    XOR_OP : ALUOp = `ALUOp_XOR;
+                    SLL_OP : ALUOp = `ALUOp_SLL;
+                    SRL_OP : ALUOp = `ALUOp_SRL;
+                    SRA_OP : ALUOp = `ALUOp_SRA;
                 endcase
 
                 NPCOp   = `NPC_PC;
             end
             //////
-            is_BEQ : begin
+            BEQ_OP : begin
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_B;
                 ALUOp   = `ALUOp_ADD; // not used , add by default
@@ -244,7 +278,7 @@ module ControlUnit(
                 NPCOp   = zero ? `NPC_Offset12 : `NPC_PC; 
             end
             //////
-            is_BNE : begin
+            BNE_OP : begin
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_B;
                 ALUOp   = `ALUOp_ADD; // not used , add by default
@@ -252,7 +286,7 @@ module ControlUnit(
                 NPCOp   = zero ? `NPC_PC : `NPC_Offset12;
             end
             //////
-            is_ADDI || is_ORI : begin
+            ADDI_OP , ORI_OP : begin
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_Imm;
                 case (ID_EX_INS[1:0])
@@ -283,20 +317,25 @@ module ControlUnit(
         case (MEM_WB_INS)
             LW_OP : begin
                 WDSel = `WDSel_FromMEM;
+                RegSel = `RegSel_rd;
+            end
+            SW_OP : begin
+                RFWrite = 0 ;
+                WDSel = `WDSel_FromMEM;
                 RegSel = `RegSel_rt;
             end
             JAL_OP, JALR_OP : begin
                 WDSel = `WDSel_FromPC;
-                RegSel = `RegSel_31;
+                RegSel = `RegSel_rd;
             end
-            is_ADD || is_SUB || is_AND || is_OR || 
-            is_XOR || is_SLL || is_SRL || is_SRA : begin
+            ADD_OP , SUB_OP , AND_OP , OR_OP , 
+            XOR_OP , SLL_OP , SRL_OP , SRA_OP : begin
                 WDSel = `WDSel_FromALU;
                 RegSel = `RegSel_rd;
             end
-            is_ADDI || is_ORI : begin
+            ADDI_OP , ORI_OP : begin
                 WDSel = `WDSel_FromALU;
-                RegSel = `RegSel_rt;
+                RegSel = `RegSel_rd;
             end
             default : begin
                 WDSel = `WDSel_FromALU; // not used, set to ALU by default
@@ -304,6 +343,270 @@ module ControlUnit(
             end
         endcase
     end
-    
+////////// FORWARDING LOGIC
 
+localparam [1:0] FWD_NONE = 2'b00;
+localparam [1:0] FWD_WB   = 2'b01;
+localparam [1:0] FWD_MEM  = 2'b10;
+
+// =====================================================
+// Register fields
+// =====================================================
+
+// ID stage source registers
+// These are the current decoded instruction fields from out_ins.
+// If ControlUnit does not have id_rs1/id_rs2 ports,
+// add input [4:0] id_rs1, id_rs2 and connect them to top-level rs1/rs2.
+wire [4:0] id_rs1 = rs1;
+wire [4:0] id_rs2 = rs2;
+
+// EX stage source registers
+wire [4:0] ex_rs1 = ex_ins[19:15];
+wire [4:0] ex_rs2 = ex_ins[24:20];
+
+// MEM/WB destination registers
+wire [4:0] mem_rd = mem_ins[11:7];
+wire [4:0] mem_rs2 = mem_ins[24:20];
+wire [4:0] wb_rd  = wb_ins[11:7];
+
+
+// =====================================================
+// Instruction masks
+// =====================================================
+
+wire ex_is_rtype;
+wire ex_is_itype_alu;
+wire ex_is_lw;
+wire ex_is_sw;
+wire ex_is_branch;
+wire ex_is_jalr;
+
+assign ex_is_rtype =
+    |(ID_EX_INS & (ADD_OP | SUB_OP | AND_OP | OR_OP |
+                   XOR_OP | SLL_OP | SRL_OP | SRA_OP));
+
+assign ex_is_itype_alu =
+    |(ID_EX_INS & (ADDI_OP | ORI_OP));
+
+assign ex_is_lw     = |(ID_EX_INS & LW_OP);
+assign ex_is_sw     = |(ID_EX_INS & SW_OP);
+assign ex_is_branch = |(ID_EX_INS & (BEQ_OP | BNE_OP));
+assign ex_is_jalr   = |(ID_EX_INS & JALR_OP);
+
+
+// EX stage source usage
+wire ex_use_rs1;
+wire ex_use_rs2;
+
+assign ex_use_rs1 =
+    ex_is_rtype |
+    ex_is_itype_alu |
+    ex_is_lw |
+    ex_is_sw |
+    ex_is_branch |
+    ex_is_jalr;
+
+assign ex_use_rs2 =
+    ex_is_rtype |
+    ex_is_sw |
+    ex_is_branch;
+
+
+// =====================================================
+// ID stage source usage
+// =====================================================
+//
+// ID stage instruction is represented by ins_table / current decode.
+// For your supported instructions:
+//
+// use rs1:
+//   R-type, addi, ori, lw, sw, beq, bne, jalr
+//
+// use rs2:
+//   R-type, sw, beq, bne
+//
+// jal does not use rs1/rs2.
+
+wire id_is_rtype;
+wire id_is_itype_alu;
+wire id_is_lw;
+wire id_is_sw;
+wire id_is_branch;
+wire id_is_jalr;
+
+assign id_is_rtype =
+    |(ins_table & (ADD_OP | SUB_OP | AND_OP | OR_OP |
+                   XOR_OP | SLL_OP | SRL_OP | SRA_OP));
+
+assign id_is_itype_alu =
+    |(ins_table & (ADDI_OP | ORI_OP));
+
+assign id_is_lw     = |(ins_table & LW_OP);
+assign id_is_sw     = |(ins_table & SW_OP);
+assign id_is_branch = |(ins_table & (BEQ_OP | BNE_OP));
+assign id_is_jalr   = |(ins_table & JALR_OP);
+
+wire id_use_rs1;
+wire id_use_rs2;
+
+assign id_use_rs1 =
+    id_is_rtype |
+    id_is_itype_alu |
+    id_is_lw |
+    id_is_sw |
+    id_is_branch |
+    id_is_jalr;
+
+assign id_use_rs2 =
+    id_is_rtype |
+    id_is_sw |
+    id_is_branch;
+
+
+// =====================================================
+// MEM stage write-back property
+// =====================================================
+
+wire mem_is_rtype;
+wire mem_is_itype_alu;
+wire mem_is_lw;
+wire mem_is_jal;
+wire mem_is_jalr;
+
+assign mem_is_rtype =
+    |(EX_MEM_INS & (ADD_OP | SUB_OP | AND_OP | OR_OP |
+                    XOR_OP | SLL_OP | SRL_OP | SRA_OP));
+
+assign mem_is_itype_alu =
+    |(EX_MEM_INS & (ADDI_OP | ORI_OP));
+
+assign mem_is_lw   = |(EX_MEM_INS & LW_OP);
+assign mem_is_jal  = |(EX_MEM_INS & JAL_OP);
+assign mem_is_jalr = |(EX_MEM_INS & JALR_OP);
+
+wire mem_reg_write;
+
+assign mem_reg_write =
+    mem_is_rtype |
+    mem_is_itype_alu |
+    mem_is_lw |
+    mem_is_jal |
+    mem_is_jalr;
+
+// For simple implementation, do not forward MEM-stage lw data to EX.
+// lw-use hazard should be solved by stall.
+wire mem_can_forward;
+assign mem_can_forward = mem_reg_write && !mem_is_lw;
+
+
+// =====================================================
+// WB stage write-back property
+// =====================================================
+
+wire wb_is_rtype;
+wire wb_is_itype_alu;
+wire wb_is_lw;
+wire wb_is_jal;
+wire wb_is_jalr;
+
+assign wb_is_rtype =
+    |(MEM_WB_INS & (ADD_OP | SUB_OP | AND_OP | OR_OP |
+                    XOR_OP | SLL_OP | SRL_OP | SRA_OP));
+
+assign wb_is_itype_alu =
+    |(MEM_WB_INS & (ADDI_OP | ORI_OP));
+
+assign wb_is_lw   = |(MEM_WB_INS & LW_OP);
+assign wb_is_jal  = |(MEM_WB_INS & JAL_OP);
+assign wb_is_jalr = |(MEM_WB_INS & JALR_OP);
+
+wire wb_reg_write;
+
+assign wb_reg_write =
+    wb_is_rtype |
+    wb_is_itype_alu |
+    wb_is_lw |
+    wb_is_jal |
+    wb_is_jalr;
+
+
+// =====================================================
+// Forwarding control generation
+// =====================================================
+
+always @(*) begin
+    ForwardA     = FWD_NONE;
+    ForwardB     = FWD_NONE;
+    ForwardStore = FWD_NONE;
+
+    ForwardID1   = 1'b0;
+    ForwardID2   = 1'b0;
+
+    // =================================================
+    // EX-stage ForwardA
+    // MEM has higher priority than WB
+    // =================================================
+    if (ex_use_rs1) begin
+        if (mem_can_forward &&
+            (mem_rd != 5'd0) &&
+            (mem_rd == ex_rs1)) begin
+            ForwardA = FWD_MEM;
+        end
+        else if (wb_reg_write &&
+                 (wb_rd != 5'd0) &&
+                 (wb_rd == ex_rs1)) begin
+            ForwardA = FWD_WB;
+        end
+    end
+
+    // =================================================
+    // EX-stage ForwardB
+    // MEM has higher priority than WB
+    // =================================================
+    if (ex_use_rs2) begin
+        if (mem_can_forward &&
+            (mem_rd != 5'd0) &&
+            (mem_rd == ex_rs2)) begin
+            ForwardB = FWD_MEM;
+        end
+        else if (wb_reg_write &&
+                 (wb_rd != 5'd0) &&
+                 (wb_rd == ex_rs2)) begin
+            ForwardB = FWD_WB;
+        end
+    end
+
+    // =================================================
+    // WB -> ID bypass
+    //
+    // If WB stage is writing a register that ID stage is
+    // reading in the same cycle, ID should read WD directly.
+    // =================================================
+    if (id_use_rs1 &&
+        wb_reg_write &&
+        (wb_rd != 5'd0) &&
+        (wb_rd == id_rs1)) begin
+        ForwardID1 = 1'b1;
+    end
+
+    if (id_use_rs2 &&
+        wb_reg_write &&
+        (wb_rd != 5'd0) &&
+        (wb_rd == id_rs2)) begin
+        ForwardID2 = 1'b1;
+    end
+
+    // =================================================
+    // Store data forwarding
+    //
+    // MEM-stage sw may need write data from WB stage.
+    // This only handles WB -> MEM store-data bypass.
+    // =================================================
+    if ((EX_MEM_INS & SW_OP) &&
+        wb_reg_write &&
+        (wb_rd != 5'd0) &&
+        (wb_rd == mem_rs2)) begin
+        ForwardStore = FWD_WB;
+    end
+end
 endmodule
