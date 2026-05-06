@@ -31,11 +31,16 @@ module MUX_3to1_LMD(X,Y,Z,control,out,clk);
     always @(posedge clk) begin
         reg_X <= X;
     end
+    reg [31:0] reg_1_Z, reg_2_Z;
+    always @(posedge clk ) begin
+        reg_1_Z <=Z;
+        reg_2_Z <= reg_1_Z;
+    end
     always @ (X or Y or Z or control) begin
         case(control)
             `WDSel_FromALU : out = reg_X;
             `WDSel_FromMEM : out = Y;
-            `WDSel_FromPC  : out = Z;
+            `WDSel_FromPC  : out = reg_2_Z;
             `WDSel_Else    : out = 0;
         endcase
     end

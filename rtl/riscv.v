@@ -130,7 +130,9 @@ module riscv(clk, rst);
         .EX_Offset12(EX_Offset12), // Offset for EX stage, B-type offset format and JALR offset format
         .EX_Offset20(EX_Offset20), // Offset for EX stage, JAL ins offset format
         .jump(jump),
-        .PC_ex(PC_ex)
+        .PC_ex(PC_ex),
+        .ForwardA(ForwardA),
+        .Mem_data(ALU_result_r)
     );
 
     // IM实例化

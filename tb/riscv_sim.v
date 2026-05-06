@@ -29,7 +29,7 @@ module riscv_sim ();
     );
 
     initial begin
-        $readmemh("../hex/code.hex", U_RISCV.U_IM.memory);
+        $readmemh("../hex/test_all_instr.hex", U_RISCV.U_IM.memory);
         $display("Instruction memory initialized");
         //$monitor("PC = 0x%8X, IR = 0x%8X", U_RISCV.U_PC.PC, U_RISCV.out_ins);
 
