@@ -32,7 +32,8 @@ module riscv(clk, rst);
     wire IF_ID_Flush, ID_EX_Flush;  // Flush signals for pipeline control
     wire [1:0]ForwardA, ForwardB;        // Forwarding control signals for hazard resolution
     wire      ForwardID1,ForwardID2;
-    wire [1:0]Forward_Store;             // Forwarding control signal for store instructions
+    wire      ForwardStore;             // Forwarding control signal for store instructions
+    wire      jump;
 //wires for datapath 
      
     wire [6:0] opcode;
@@ -56,10 +57,11 @@ module riscv(clk, rst);
     wire [31:0] RD1, RD2;       // Data read from RF
     wire [31:0] RD1_r, RD2_r;   // Data read from RF after being latched by Flopr
     wire [31:0] A, B, ALU_result, ALU_result_r;     // ALU inputs, output and latched output
+    wire [31:0] PC_ex, PC_wb;
     //  EX stage data
     wire [11:0] EX_Imm12; // Immediate for EX stage
     wire [19:0] EX_Offset20; // Immediate for EX stage
-    wire [12:0] EX_Offset12;   // Offset for EX stage
+    wire [11:0] EX_Offset12;   // Offset for EX stage
     wire [4:0]  EX_rs1, EX_rs2; // Register pointers for EX stage
     wire [31:0] Imm32; // Extended immediate for EX stage
     // MEM stage data
@@ -105,10 +107,11 @@ module riscv(clk, rst);
         .ALUSrcA(ALUSrcA),  .ALUSrcB(ALUSrcB), 
         .WDSel(WDSel),      .RegSel(RegSel),
         .ex_ins(ex_ins),    .mem_ins(mem_ins),              .wb_ins(wb_ins),
-        .ForwardA(ForwardA),        .ForwardB(ForwardB),    .ForwardStore(Forward_Store),
+        .ForwardA(ForwardA),        .ForwardB(ForwardB),    .ForwardStore(ForwardStore),
         .ForwardID1(ForwardID1),    .ForwardID2(ForwardID2),
         .IF_ID_Flush(IF_ID_Flush),  .ID_EX_Flush(ID_EX_Flush),
-        .rs1(rs1),                  .rs2(rs2)
+        .rs1(rs1),                  .rs2(rs2),
+        .jump(jump)
     );
 
     // PC实例化
@@ -124,8 +127,10 @@ module riscv(clk, rst);
         .Offset20(Offset20),    // JAL ins offset format
         .rs(RD1[31:2]),         // For JALR, NPC is given by RF:rd1[31:2](DIV4)
         .PCA4(PCA4), .NPC(NPC),
-        .EX_Offset12(EX_Offset12), // Offset for EX stage, 
-        .EX_Offset20(EX_Offset20)  // Offset for EX stage, 
+        .EX_Offset12(EX_Offset12), // Offset for EX stage, B-type offset format and JALR offset format
+        .EX_Offset20(EX_Offset20), // Offset for EX stage, JAL ins offset format
+        .jump(jump),
+        .PC_ex(PC_ex)
     );
 
     // IM实例化
@@ -138,10 +143,11 @@ module riscv(clk, rst);
     IR U_IR (
         .clk(clk), .rst(rst), 
         .IRWrite(IRWrite),
-        //.IF_ID_Flush(IF_ID_Flush), .ID_EX_Flush(ID_EX_Flush),
-        .IF_ID_Flush(0), .ID_EX_Flush(0), // for now, we will not use flush signals, set them to 0
+        .IF_ID_Flush(IF_ID_Flush), .ID_EX_Flush(ID_EX_Flush),
+        //.IF_ID_Flush(0), .ID_EX_Flush(0), // for now, we will not use flush signals, set them to 0
         .in_ins(in_ins), 
-        .out_ins(out_ins), .ex_ins(ex_ins), .mem_ins(mem_ins), .wb_ins(wb_ins)
+        .out_ins(out_ins), .ex_ins(ex_ins), .mem_ins(mem_ins), .wb_ins(wb_ins), 
+        .PC_in(PC), .PC_ex_out(PC_ex), .PC_wb_out(PC_wb)
     );
 
     // RF实例化
@@ -152,7 +158,8 @@ module riscv(clk, rst);
         .RFWrite(RFWrite),      // work at WB stage
         .WR(WR),    .WD(WD),      // work at WB stage
         .ForwardID1(ForwardID1),
-        .ForwardID2(ForwardID2) 
+        .ForwardID2(ForwardID2)
+        //.ForwardStore(ForwardStore) 
 
     );
 
@@ -171,7 +178,7 @@ module riscv(clk, rst);
         .clk(clk),
         .X(ALU_result_r), 
         .Y(DR_out),
-        .Z(PCA4),
+        .Z(PCA4[31:2]),// modified for bit width mismatch
         .control(WDSel), 
         .out(WD)
     );
@@ -197,7 +204,7 @@ module riscv(clk, rst);
     // MUX_2to1_A实例化
     MUX_2to1_A U_MUX_2to1_A (
         .X(RD1_r),  // for all instructions
-        .Y(32'h0),  // not used
+        .Y(5'h0),  // not used
         .control(ALUSrcA), .out(A),
         // forwarding inputs
         .ForwardA(ForwardA), 
@@ -229,7 +236,8 @@ module riscv(clk, rst);
 
     // DM 数据存储器 实例化
     DM U_DM (
-        .Addr(ALU_result_r[11:2]), .WD(RD2_r), .DMCtrl(DMCtrl), .clk(clk), .RD(RD)
+        .Addr(ALU_result_r[11:2]), .WD(RD2_r), .DMCtrl(DMCtrl), .clk(clk), .RD(RD),
+        .Write_Back_WD(WD), .ForwardStore(ForwardStore)
     );
 
     //// Flopr DR寄存器 实例化（已注释，改用直接赋值）

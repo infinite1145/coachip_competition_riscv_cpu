@@ -13,6 +13,7 @@ module RF(
     // bypass
     input ForwardID1,
     input ForwardID2
+    //input ForwardStore
 );
     reg [31:0] register[0:31];
 

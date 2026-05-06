@@ -66,7 +66,9 @@ module ControlUnit(
     output reg [1:0] ForwardB,
     output reg       ForwardID1,
     output reg       ForwardID2,
-    output reg [1:0] ForwardStore    
+    output reg       ForwardStore,
+
+    output reg jump    
 );
     parameter   LW_OP   = 16'B1000_0000_0000_0000;
     parameter   SW_OP   = 16'B0100_0000_0000_0000;
@@ -84,7 +86,7 @@ module ControlUnit(
     parameter   BNE_OP  = 16'B0000_0000_0000_0100;
     parameter   ADDI_OP = 16'B0000_0000_0000_0010;
     parameter   ORI_OP  = 16'B0000_0000_0000_0001;
-
+    wire load_use_hazard;
     reg is_R_type;
     reg is_I_type;
     reg is_S_type;
@@ -197,9 +199,8 @@ module ControlUnit(
     end
     
     /* 
+    COMBINATIONAL LOGICAL BLOCK
     control signal generation
-
-
     ALUOp    ：EX 阶段使用
     ALUSrcA  ：EX 阶段使用
     ALUSrcB  ：EX 阶段使用
@@ -217,7 +218,10 @@ module ControlUnit(
         //  TODO: modify the value of these control signals when implementing pipeline flush and stall
         PCWrite     = 1 ; // always update PC, but the source of NPC is decided by NPCOp
         IRWrite     = 1 ; // always update IR, but the source of instruction is decided by InsMemRW
+        IF_ID_Flush = 0 ; // default 0,
+        ID_EX_Flush = 0 ; // default 0,
         
+        jump        = 0 ;
         // constants for control signals, for pipeline architectural design
         // will be modified when implementing pipeline flush and stall
         InsMemRW    = 1             ; // always read instruction from IM
@@ -228,8 +232,8 @@ module ControlUnit(
         
         // for EX stage cotrol signals
         case (ID_EX_INS)
-            LW_OP , SW_OP : begin
-                ALUSrcA = `ALUSrcA_A;
+            LW_OP , SW_OP : begin 
+                ALUSrcA = `ALUSrcA_A; 
                 ALUSrcB = `ALUSrcB_Offset;
                 ALUOp   = `ALUOp_ADD;
                 
@@ -240,16 +244,22 @@ module ControlUnit(
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_Imm;
                 ALUOp   = `ALUOp_ADD;
-
+                jump    = 1;
                 NPCOp   = `NPC_Offset20;
+                InsMemRW= 0;
+                IF_ID_Flush = 1 ; 
+                ID_EX_Flush = 1 ; 
             end
             /////
             JALR_OP : begin // JALR does not rely on ALU
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_Imm;
                 ALUOp   = `ALUOp_ADD;
-
+                jump    = 1;
                 NPCOp   = `NPC_rs;
+                InsMemRW= 0;
+                IF_ID_Flush = 1 ; 
+                ID_EX_Flush = 1 ;
             end
             /////
             ADD_OP , SUB_OP , AND_OP , OR_OP , 
@@ -274,16 +284,22 @@ module ControlUnit(
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_B;
                 ALUOp   = `ALUOp_ADD; // not used , add by default
-
+                jump    = zero ? 1 : 0;
                 NPCOp   = zero ? `NPC_Offset12 : `NPC_PC; 
+                InsMemRW= zero ? 0 : 1;
+                IF_ID_Flush = zero ? 1 : 0; 
+                ID_EX_Flush = zero ? 1 : 0;
             end
             //////
             BNE_OP : begin
                 ALUSrcA = `ALUSrcA_A;
                 ALUSrcB = `ALUSrcB_B;
                 ALUOp   = `ALUOp_ADD; // not used , add by default
-
+                jump    = zero ? 0 : 1;
                 NPCOp   = zero ? `NPC_PC : `NPC_Offset12;
+                InsMemRW= zero ? 1 : 0;
+                IF_ID_Flush = zero ? 0 : 1; 
+                ID_EX_Flush = zero ? 0 : 1;
             end
             //////
             ADDI_OP , ORI_OP : begin
@@ -333,6 +349,11 @@ module ControlUnit(
                 WDSel = `WDSel_FromALU;
                 RegSel = `RegSel_rd;
             end
+            BNE_OP ,  BEQ_OP : begin
+                RFWrite = 0 ;
+                WDSel = `WDSel_FromALU;
+                RegSel = `RegSel_rd;
+            end
             ADDI_OP , ORI_OP : begin
                 WDSel = `WDSel_FromALU;
                 RegSel = `RegSel_rd;
@@ -342,6 +363,15 @@ module ControlUnit(
                 RegSel = `RegSel_rd; // not used, set to rd by default
             end
         endcase
+        // =====================================================
+        // Load-use stall control
+        // =====================================================
+        if (load_use_hazard) begin
+            PCWrite     = 1'b0;   // freeze PC
+            IRWrite     = 1'b0;   // freeze IF/ID instruction
+            IF_ID_Flush = 1'b0;   // do not flush ID instruction, keep it
+            ID_EX_Flush = 1'b1;   // insert bubble into EX stage
+        end  
     end
 ////////// FORWARDING LOGIC
 
@@ -363,6 +393,7 @@ wire [4:0] id_rs2 = rs2;
 // EX stage source registers
 wire [4:0] ex_rs1 = ex_ins[19:15];
 wire [4:0] ex_rs2 = ex_ins[24:20];
+wire [4:0] ex_rd  = ex_ins[11:7];
 
 // MEM/WB destination registers
 wire [4:0] mem_rd = mem_ins[11:7];
@@ -531,13 +562,58 @@ assign wb_reg_write =
 
 
 // =====================================================
+// Load-use hazard detection
+//
+// Detect:
+//     EX stage instruction is lw
+// and ID stage instruction uses lw.rd as rs1 or rs2
+//
+// Behavior:
+//     PCWrite     = 0
+//     IRWrite     = 0
+//     ID_EX_Flush = 1
+// =====================================================
+
+// -----------------------------------------------------
+// ID stage instruction usage
+// These use current ID-stage decoded one-hot ins_table.
+// -----------------------------------------------------
+
+
+
+// -----------------------------------------------------
+// EX stage is lw?
+// You already have ex_is_lw in forwarding logic.
+// If already defined, do not repeat this line.
+// -----------------------------------------------------
+
+wire ex_stage_is_lw;
+
+assign ex_stage_is_lw = |(ID_EX_INS & LW_OP);
+
+
+// -----------------------------------------------------
+// Final load-use hazard signal
+// -----------------------------------------------------
+
+
+
+assign load_use_hazard =
+    ex_stage_is_lw &&
+    (ex_rd != 5'd0) &&
+    (
+        (id_use_rs1 && (ex_rd == id_rs1)) ||
+        (id_use_rs2 && (ex_rd == id_rs2))
+    );
+
+// =====================================================
 // Forwarding control generation
 // =====================================================
 
 always @(*) begin
     ForwardA     = FWD_NONE;
     ForwardB     = FWD_NONE;
-    ForwardStore = FWD_NONE;
+    ForwardStore = 1'b0;
 
     ForwardID1   = 1'b0;
     ForwardID2   = 1'b0;
@@ -606,7 +682,7 @@ always @(*) begin
         wb_reg_write &&
         (wb_rd != 5'd0) &&
         (wb_rd == mem_rs2)) begin
-        ForwardStore = FWD_WB;
+        ForwardStore = 1'b1;
     end
 end
 endmodule

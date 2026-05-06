@@ -42,10 +42,14 @@ module IM(clk, InsMemRW, addr,Ins);
     input  [11:2] addr;
     output reg [31:0] Ins;
     reg [31:0] memory[0:1023];
-
+    localparam [31:0] NOP = 32'h00000013;    
     always @(posedge clk) begin
         if (InsMemRW) begin
             Ins <= memory[addr];
         end
+        else begin
+            Ins <= NOP;
+        end
+
     end
 endmodule

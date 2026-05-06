@@ -20,4 +20,5 @@ module ALU(A,B,ALUOp,zero,ALU_result);
             default   : ALU_result = 0;
         endcase
     end
+    assign zero = (A == B) ;
 endmodule
